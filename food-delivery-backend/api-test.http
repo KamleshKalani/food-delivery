@@ -1,0 +1,258 @@
+### Food Delivery API - phase 1 manual tests
+### Start the app first (run FoodDeliveryApplication), then click the green ▶ next to each request.
+
+@baseUrl = http://localhost:8080/api
+
+### 1. Register a customer (change the email if it is already registered)
+POST {{baseUrl}}/auth/register
+Content-Type: application/json
+
+{
+  "fullName": "Ali Khan",
+  "email": "ali@example.com",
+  "password": "Password@123",
+  "phone": "03001234567",
+  "role": "CUSTOMER"
+}
+
+### 2. Login (saves the token for the next requests)
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "ali@example.com",
+  "password": "Password@123"
+}
+
+> {% client.global.set("token", response.body.token); %}
+
+### 3. My profile (needs the token from step 2) -> 200
+GET {{baseUrl}}/users/me
+Authorization: Bearer {{token}}
+
+### 4. My profile without a token -> 401
+GET {{baseUrl}}/users/me
+
+### 5. Customer opens the admin page -> 403
+GET {{baseUrl}}/admin/users
+Authorization: Bearer {{token}}
+
+### 6. Wrong password -> 401
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "ali@example.com",
+  "password": "WrongPassword"
+}
+
+### 7. Invalid data -> 400 with fieldErrors
+POST {{baseUrl}}/auth/register
+Content-Type: application/json
+
+{
+  "fullName": "",
+  "email": "not-an-email",
+  "password": "short",
+  "role": "CUSTOMER"
+}
+
+### 8. Admin login (use ADMIN_EMAIL / ADMIN_PASSWORD from .env.properties)
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "admin@fooddelivery.local",
+  "password": "PASTE_ADMIN_PASSWORD_HERE"
+}
+
+> {% client.global.set("adminToken", response.body.token); %}
+
+### 9. Admin lists all users -> 200
+GET {{baseUrl}}/admin/users
+Authorization: Bearer {{adminToken}}
+
+############################################################
+### PHASE 2: restaurants, menu, cart, orders
+### Run in order. Tokens and ids are saved automatically.
+############################################################
+
+### 10. Register a restaurant owner (change email if already used)
+POST {{baseUrl}}/auth/register
+Content-Type: application/json
+
+{
+  "fullName": "Sara Owner",
+  "email": "owner@example.com",
+  "password": "Password@123",
+  "role": "RESTAURANT_OWNER"
+}
+
+> {% client.global.set("ownerToken", response.body.token); %}
+
+### 11. Owner login (use this if step 10 says 409 already registered)
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "owner@example.com",
+  "password": "Password@123"
+}
+
+> {% client.global.set("ownerToken", response.body.token); %}
+
+### 12. Owner creates a restaurant
+POST {{baseUrl}}/owner/restaurants
+Authorization: Bearer {{ownerToken}}
+Content-Type: application/json
+
+{
+  "name": "Burger Point",
+  "description": "Best burgers in town",
+  "cuisineType": "Fast Food",
+  "phone": "03001234567",
+  "address": { "street": "Shop 5, Main Boulevard", "city": "Karachi", "postalCode": "75500" }
+}
+
+> {% client.global.set("restaurantId", response.body.id); %}
+
+### 13. Owner adds a category
+POST {{baseUrl}}/owner/restaurants/{{restaurantId}}/categories
+Authorization: Bearer {{ownerToken}}
+Content-Type: application/json
+
+{ "name": "Burgers" }
+
+> {% client.global.set("categoryId", response.body.id); %}
+
+### 14. Owner adds a food item
+POST {{baseUrl}}/owner/restaurants/{{restaurantId}}/foods
+Authorization: Bearer {{ownerToken}}
+Content-Type: application/json
+
+{
+  "name": "Zinger Burger",
+  "description": "Crispy chicken burger",
+  "price": 650.00,
+  "vegetarian": false,
+  "categoryId": {{categoryId}}
+}
+
+> {% client.global.set("foodId", response.body.id); %}
+
+### 15. Public: list / search restaurants (no token)
+GET {{baseUrl}}/restaurants?q=burger
+
+### 16. Public: restaurant menu (no token)
+GET {{baseUrl}}/restaurants/{{restaurantId}}/menu
+
+### 17. Customer adds to cart (uses the customer token from step 2)
+POST {{baseUrl}}/cart/items
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "foodId": {{foodId}}, "quantity": 2 }
+
+### 18. Customer views cart
+GET {{baseUrl}}/cart
+Authorization: Bearer {{token}}
+
+### 19. Customer places the order (checkout)
+POST {{baseUrl}}/orders
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "deliveryAddress": { "street": "House 12, Street 4", "city": "Karachi", "postalCode": "75500" }
+}
+
+> {% client.global.set("orderId", response.body.id); %}
+
+### 20. Owner sees restaurant orders
+GET {{baseUrl}}/owner/restaurants/{{restaurantId}}/orders
+Authorization: Bearer {{ownerToken}}
+
+### 21. Owner updates status (then repeat with PREPARING, OUT_FOR_DELIVERY, DELIVERED)
+PATCH {{baseUrl}}/owner/orders/{{orderId}}/status
+Authorization: Bearer {{ownerToken}}
+Content-Type: application/json
+
+{ "status": "ACCEPTED" }
+
+### 22. Customer: my orders
+GET {{baseUrl}}/orders
+Authorization: Bearer {{token}}
+
+### 23. Customer cancels an order (works only while status is PLACED)
+PATCH {{baseUrl}}/orders/{{orderId}}/cancel
+Authorization: Bearer {{token}}
+
+### 24. Admin: all orders (uses the admin token from step 8)
+GET {{baseUrl}}/admin/orders
+Authorization: Bearer {{adminToken}}
+
+############################################################
+### PHASE 4: payments (Stripe test mode)
+############################################################
+
+### 25. Is card payment available? (public)
+GET {{baseUrl}}/payments/config
+
+### 26. Customer places a CARD order (needs STRIPE_SECRET_KEY, otherwise 400). Add something to the cart first (step 17).
+POST {{baseUrl}}/orders
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "deliveryAddress": { "street": "House 12, Street 4", "city": "Karachi" },
+  "paymentMethod": "CARD"
+}
+
+> {% client.global.set("cardOrderId", response.body.id); %}
+
+### 27. Start Stripe Checkout. Open the returned "url" in a browser and pay with test card 4242 4242 4242 4242.
+POST {{baseUrl}}/orders/{{cardOrderId}}/payment
+Authorization: Bearer {{token}}
+
+### 28. After paying, Stripe redirects to http://localhost:5173/orders/{orderId}?payment=success&session_id=cs_test_...
+### The React app calls this automatically. To call it by hand, paste the session id:
+POST {{baseUrl}}/payments/confirm
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "sessionId": "cs_test_PASTE_HERE" }
+
+### 29. Restaurants page: filters, sort and paging (public). cuisine can repeat; sort = recommended | rating | delivery_time | name
+GET {{baseUrl}}/restaurants/search?cuisine=BBQ&cuisine=Cafe&openNow=true&sort=recommended&page=0&size=9
+
+### 30. Filter options with counts (public)
+GET {{baseUrl}}/restaurants/filters
+
+### 31. Unknown sort -> 400
+GET {{baseUrl}}/restaurants/search?sort=price
+
+### 32. Reviews for a restaurant, newest first (public)
+GET {{baseUrl}}/restaurants/{{restaurantId}}/reviews?page=0&size=5
+
+### 33. Rate a DELIVERED order (customer token). Second call returns 409; before delivery 400.
+POST {{baseUrl}}/orders/{{orderId}}/review
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "rating": 5, "comment": "Hot and fresh" }
+
+### 34. Save a favourite (customer token, idempotent, 204)
+PUT {{baseUrl}}/favourites/{{restaurantId}}
+Authorization: Bearer {{token}}
+
+### 35. My favourites / just the ids
+GET {{baseUrl}}/favourites
+Authorization: Bearer {{token}}
+
+###
+GET {{baseUrl}}/favourites/ids
+Authorization: Bearer {{token}}
+
+### 36. Remove a favourite (idempotent, 204)
+DELETE {{baseUrl}}/favourites/{{restaurantId}}
+Authorization: Bearer {{token}}
